@@ -26,7 +26,8 @@ local fake = {
     end,
     delete = function(p)
       files[p], dirs[p] = nil, nil
-      if io.open(p) then io.close(io.open(p)); (realRemove or os.remove)(p) end
+      local handle = io.open(p)
+      if handle then handle:close(); (realRemove or os.remove)(p) end
       for k in pairs(files) do if k:sub(1, #p + 1) == p .. "\\" then files[k] = nil end end
       return true
     end,
