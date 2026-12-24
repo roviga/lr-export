@@ -1,5 +1,6 @@
 -- Runner gegen ein nachgebautes SDK: Dateien im Speicher, nur das Protokoll ist echt.
 local files, dirs, renderError = {}, {}, {}
+local freeSpace, renderThrows, renders = nil, {}, 0
 
 local function parent(p) return p:match("^(.*)\\[^\\]*$") end
 local fake = {
@@ -25,6 +26,7 @@ local fake = {
     end,
     delete = function(p)
       files[p], dirs[p] = nil, nil
+      if io.open(p) then io.close(io.open(p)); (realRemove or os.remove)(p) end
       for k in pairs(files) do if k:sub(1, #p + 1) == p .. "\\" then files[k] = nil end end
       return true
     end,
@@ -40,9 +42,13 @@ local fake = {
       for _, set in ipairs{ files, dirs } do
         for k in pairs(set) do if parent(k) == dir then list[#list + 1] = k end end
       end
-      local i = 0
-      return function() i = i + 1; return list[i] end
+      local function step(state)
+        state.i = state.i + 1
+        return list[state.i]
+      end
+      return step, { i = 0 }
     end,
+    volumeAttributes = function() return { fileSystemFreeSize = freeSpace or 10 ^ 12 } end,
   },
   LrTasks = { pcall = pcall },
   LrExportSession = function(args)
@@ -53,6 +59,8 @@ local fake = {
         if done then return nil end
         done = true
         return 1, { waitForRender = function()
+          renders = renders + 1
+          if renderThrows[photo.uuid] then error("Absturz beim Rendern") end
           if renderError[photo.uuid] then return false, renderError[photo.uuid] end
           local name = photo.path:match("[^\\]*$")
           local stem = name:match("^(.+)%.")
@@ -91,6 +99,7 @@ local progress = {
 }
 local function newTarget()
   files, dirs, renderError = {}, {}, {}
+  freeSpace, renderThrows, renders = nil, {}, 0
   local name = os.tmpname()
   if name:sub(1, 1) == "\\" then name = os.getenv("TEMP") .. name end
   os.remove(name)
@@ -162,4 +171,40 @@ test("Protokoll nicht schreibbar: Stopp, keine Datei bleibt liegen", function()
   local r = Runner.run({ raw("1", "a.nef"), raw("2", "b.nef") }, t, progress)
   eq(r.aborted ~= nil, true); eq(r.exported.original, 0)
   eq(files[t .. [[\E\f\a.nef]]], nil); eq(files[t .. [[\E\f\b.nef]]], nil)
+end)
+test("wenig freier Platz: Stopp vor dem Rendern", function()
+  local t = newTarget()
+  freeSpace = 50 * 1024 * 1024
+  local r = Runner.run({ raw("1", "a.nef"), raw("2", "b.nef") }, t, progress)
+  eq(r.aborted ~= nil, true); eq(renders, 0); eq(r.exported.original, 0)
+end)
+test("Platte läuft beim Rendern voll: Stopp nach dem ersten Fehler", function()
+  local t = newTarget()
+  renderError["1"] = "Schreibfehler"
+  local full = { isCanceled = function() return false end, setPortionComplete = function() end,
+    setCaption = function() end }
+  local r
+  local attrs = fake.LrFileUtils.volumeAttributes
+  fake.LrFileUtils.volumeAttributes = function()
+    return { fileSystemFreeSize = renders > 0 and 1024 or 10 ^ 12 }
+  end
+  r = Runner.run({ raw("1", "a.nef"), raw("2", "b.nef") }, t, full)
+  fake.LrFileUtils.volumeAttributes = attrs
+  eq(r.aborted ~= nil, true); eq(renders, 1); eq(#r.failed, 1)
+end)
+test("Fehlerpfad kommt ohne os.remove aus", function()
+  local t = newTarget()
+  renderError["1"] = "kaputt"
+  realRemove, os.remove = os.remove, nil
+  local ok, r = pcall(Runner.run, { raw("1", "a.nef") }, t, progress)
+  os.remove, realRemove = realRemove, nil
+  eq(ok, true); eq(#r.failed, 1); eq(r.failed[1].reason, "kaputt")
+  eq(io.open(t .. "\\_lr-export-probe"), nil)
+end)
+test("unerwarteter Fehler nennt den Dateinamen und räumt auf", function()
+  local t = newTarget()
+  renderThrows["1"] = true
+  local r = Runner.run({ raw("1", "a.nef") }, t, progress)
+  eq(r.failed[1].name, "a.nef")
+  eq(dirs[t .. [[\_lr-export-tmp]]], nil)
 end)

@@ -13,6 +13,9 @@ local Runner = {}
 
 local LOG_NAME = "_lr-export-protokoll.tsv"
 local TMP_NAME = "_lr-export-tmp"
+-- Ein 16-Bit-PNG kann weit über 100 MB groß werden.
+local MIN_FREE_BYTES = 500 * 1024 * 1024
+local DISK_FULL = "Zu wenig freier Speicher im Zielordner (unter 500 MB)"
 
 local function join(base, relative)
   for part in relative:gmatch("[^/]+") do base = LrPathUtils.child(base, part) end
@@ -23,6 +26,13 @@ local function exists(path)
   return LrFileUtils.exists(path) and true or false
 end
 
+-- Ist der freie Platz nicht ermittelbar, gilt er als ausreichend.
+local function lowOnSpace(targetDir)
+  local attributes = LrFileUtils.volumeAttributes(targetDir)
+  local free = attributes and attributes.fileSystemFreeSize
+  return free ~= nil and free < MIN_FREE_BYTES
+end
+
 -- Lässt sich im Zielordner noch 1 MB schreiben? Unterscheidet Zielproblem von Einzelfehler.
 local function targetWritable(targetDir)
   local path = LrPathUtils.child(targetDir, "_lr-export-probe")
@@ -30,13 +40,15 @@ local function targetWritable(targetDir)
   if not f then return false end
   local written = f:write(string.rep("x", 1024 * 1024))
   local closed = f:close()
-  os.remove(path)
+  LrFileUtils.delete(path)
   return written and closed and true or false
 end
 
 local function problem(run, name, reason)
   run.result.failed[#run.result.failed + 1] = { name = name, reason = reason }
-  if not targetWritable(run.targetDir) then
+  if lowOnSpace(run.targetDir) then
+    run.result.aborted = DISK_FULL
+  elseif not targetWritable(run.targetDir) then
     run.result.aborted = "Zielordner nicht beschreibbar oder Datenträger voll (" .. reason .. ")"
   end
 end
@@ -97,6 +109,7 @@ local function processPhoto(run, photo)
 
   local path = photo:getRawMetadata("path")
   local name = LrPathUtils.leafName(path)
+  run.name = name
   local settings
   if fileFormat == "RAW" or fileFormat == "DNG" then settings = photo:getDevelopSettings() end
   local kind = Rules.classify(fileFormat, name, settings)
@@ -125,11 +138,17 @@ local function processPhoto(run, photo)
     return
   end
 
+  if lowOnSpace(run.targetDir) then
+    result.aborted = DISK_FULL
+    return
+  end
+
   local copyName
   if photo:getRawMetadata("isVirtualCopy") then copyName = photo:getFormattedMetadata("copyName") end
 
   -- Eigener Zwischenordner je Foto; nur er wird geleert.
   local tmp = LrPathUtils.child(LrPathUtils.child(run.targetDir, TMP_NAME), id)
+  run.tmp = tmp
   if exists(tmp) then LrFileUtils.delete(tmp) end
   LrFileUtils.createAllDirectories(tmp)
   if not exists(tmp) then return problem(run, name, "Zwischenordner lässt sich nicht anlegen") end
@@ -156,6 +175,14 @@ local function processPhoto(run, photo)
   result.exported[kind] = result.exported[kind] + 1
 end
 
+-- Der Verzeichnis-Iterator funktioniert nur in einer for-Schleife, die ganz durchläuft.
+local function removeIfEmpty(dir)
+  if not exists(dir) then return end
+  local empty = true
+  for _ in LrFileUtils.directoryEntries(dir) do empty = false end
+  if empty then LrFileUtils.delete(dir) end
+end
+
 function Runner.run(photos, targetDir, progress)
   local result = Report.new()
   local log, err = ExportLog.open(LrPathUtils.child(targetDir, LOG_NAME))
@@ -172,18 +199,17 @@ function Runner.run(photos, targetDir, progress)
     end
     progress:setPortionComplete(i - 1, #photos)
     progress:setCaption(i .. " von " .. #photos)
+    run.name, run.tmp = "Foto " .. i, nil
     local ok, message = LrTasks.pcall(processPhoto, run, photo)
     if not ok then
-      result.failed[#result.failed + 1] = { name = "Foto " .. i, reason = tostring(message) }
+      result.failed[#result.failed + 1] = { name = run.name, reason = tostring(message) }
+      if run.tmp then LrTasks.pcall(LrFileUtils.delete, run.tmp) end
     end
     if result.aborted then break end
   end
 
-  -- Den Zwischenordner nur entfernen, wenn er leer ist.
-  local tmpRoot = LrPathUtils.child(targetDir, TMP_NAME)
-  if exists(tmpRoot) and not LrFileUtils.directoryEntries(tmpRoot)() then
-    LrFileUtils.delete(tmpRoot)
-  end
+  -- Ein Fehler beim Aufräumen darf den Bericht nicht verschlucken.
+  LrTasks.pcall(removeIfEmpty, LrPathUtils.child(targetDir, TMP_NAME))
   return result
 end
 

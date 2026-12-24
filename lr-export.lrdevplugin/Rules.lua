@@ -49,6 +49,9 @@ function Rules.exportSettings(kind, tmpDir)
     LR_size_doConstrain = false,
     LR_outputSharpeningOn = false,
     LR_useWatermark = false,
+    LR_export_postProcessing = "doNothing", -- sonst öffnet sich evtl. je Foto der Explorer
+    LR_includeFaceTagsInIptc = true,        -- Personen mit exportieren
+    LR_enableHDRDisplay = false,
   }
   if kind == "jpeg" then
     s.LR_format = "JPEG"
