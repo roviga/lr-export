@@ -179,14 +179,10 @@ function Runner.run(photos, targetDir, progress)
     if result.aborted then break end
   end
 
+  -- Den Zwischenordner nur entfernen, wenn er leer ist.
   local tmpRoot = LrPathUtils.child(targetDir, TMP_NAME)
-  if exists(tmpRoot) and not LrFileUtils.files(tmpRoot)() then
-    -- Nur entfernen, wenn leer (Foto-Ordner wurden einzeln gelöscht).
-    local empty = true
-    for _ in LrFileUtils.directoryEntries and LrFileUtils.directoryEntries(tmpRoot) or function() end do
-      empty = false
-    end
-    if empty then LrFileUtils.delete(tmpRoot) end
+  if exists(tmpRoot) and not LrFileUtils.directoryEntries(tmpRoot)() then
+    LrFileUtils.delete(tmpRoot)
   end
   return result
 end

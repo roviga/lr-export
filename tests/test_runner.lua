@@ -35,6 +35,14 @@ local fake = {
       local i = 0
       return function() i = i + 1; return list[i] end
     end,
+    directoryEntries = function(dir)
+      local list = {}
+      for _, set in ipairs{ files, dirs } do
+        for k in pairs(set) do if parent(k) == dir then list[#list + 1] = k end end
+      end
+      local i = 0
+      return function() i = i + 1; return list[i] end
+    end,
   },
   LrTasks = { pcall = pcall },
   LrExportSession = function(args)
@@ -100,6 +108,7 @@ test("RAW-Kopie mit XMP, zweiter Lauf überspringt, Änderung wird gezählt", fu
   eq(r.exported.original, 1)
   eq(files[t .. [[\E\f\a.nef]]], "1"); eq(files[t .. [[\E\f\a.xmp]]], "1")
   eq(files[p.path], "original")
+  eq(dirs[t .. [[\_lr-export-tmp]]], nil)
   r = Runner.run({ p }, t, progress)
   eq(r.skipped, 1); eq(r.changed, 0)
   p.lastEditTime = 2
