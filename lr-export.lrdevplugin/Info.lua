@@ -1,0 +1,11 @@
+local menuItem = { title = "Markierte Fotos exportieren", file = "ExportMarked.lua" }
+
+return {
+  LrSdkVersion = 13.0,
+  LrSdkMinimumVersion = 8.0,
+  LrToolkitIdentifier = "at.lrexport.sichern",
+  LrPluginName = "Bearbeitete Fotos sichern",
+  LrLibraryMenuItems = { menuItem },
+  LrExportMenuItems = { menuItem },
+  VERSION = { major = 1, minor = 0, revision = 0 },
+}

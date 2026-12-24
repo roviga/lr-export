@@ -1,0 +1,99 @@
+-- Menübefehl: Auswahl prüfen, Zielordner wählen, exportieren, berichten.
+local LrApplication = import "LrApplication"
+local LrBinding = import "LrBinding"
+local LrDialogs = import "LrDialogs"
+local LrFileUtils = import "LrFileUtils"
+local LrFunctionContext = import "LrFunctionContext"
+local LrPathUtils = import "LrPathUtils"
+local LrPrefs = import "LrPrefs"
+local LrProgressScope = import "LrProgressScope"
+local LrView = import "LrView"
+
+local Report = require "Report"
+local Runner = require "Runner"
+
+local TITLE = "Bearbeitete Fotos sichern"
+
+local function askTarget(context, count)
+  local prefs = LrPrefs.prefsForPlugin()
+  local props = LrBinding.makePropertyTable(context)
+  props.targetDir = prefs.targetDir or ""
+  local f = LrView.osFactory()
+  local button = LrDialogs.presentModalDialog {
+    title = TITLE,
+    actionVerb = "Exportieren",
+    cancelVerb = "Abbrechen",
+    contents = f:column {
+      bind_to_object = props,
+      spacing = f:control_spacing(),
+      f:static_text { title = count .. " ausgewählte Foto(s), Videos nicht mitgezählt" },
+      f:static_text { title = "Zielordner:" },
+      f:static_text { title = LrView.bind "targetDir", width_in_chars = 60, truncation = "middle" },
+      f:push_button {
+        title = "Ordner wählen …",
+        action = function()
+          local chosen = LrDialogs.runOpenPanel {
+            title = "Zielordner wählen",
+            canChooseFiles = false,
+            canChooseDirectories = true,
+            canCreateDirectories = true,
+            allowsMultipleSelection = false,
+          }
+          if chosen then props.targetDir = chosen[1] end
+        end,
+      },
+    },
+  }
+  if button ~= "ok" then return nil end
+  if props.targetDir == "" or LrFileUtils.exists(props.targetDir) ~= "directory" then
+    LrDialogs.message(TITLE, "Bitte einen vorhandenen Zielordner wählen.", "warning")
+    return nil
+  end
+  prefs.targetDir = props.targetDir
+  return props.targetDir
+end
+
+local function showUnknown(result, targetDir)
+  local message, full = Report.unknownMessage(result)
+  if not message then return end
+  if full then
+    local path = LrPathUtils.child(targetDir, "_unbekannte-dateien.txt")
+    local f = io.open(path, "w")
+    if f then
+      f:write(full)
+      f:close()
+      message = message .. "\n\nVollständige Liste: " .. path
+    else
+      message = message .. "\n\nDie vollständige Liste ließ sich nicht speichern."
+    end
+  end
+  LrDialogs.message("Unbekannte Bilddateien", message, "warning")
+end
+
+LrFunctionContext.postAsyncTaskWithContext("lrExportMarked", function(context)
+  LrDialogs.attachErrorDialogToFunctionContext(context)
+
+  local catalog = LrApplication.activeCatalog()
+  -- getTargetPhotos liefert ohne Auswahl alle Fotos, deshalb zuerst prüfen.
+  if not catalog:getTargetPhoto() then
+    LrDialogs.message(TITLE, "Bitte zuerst Fotos auswählen.", "info")
+    return
+  end
+  local photos = catalog:getTargetPhotos()
+
+  local count = 0
+  for _, photo in ipairs(photos) do
+    if photo:getRawMetadata("fileFormat") ~= "VIDEO" then count = count + 1 end
+  end
+
+  local targetDir = askTarget(context, count)
+  if not targetDir then return end
+
+  local progress = LrProgressScope { title = TITLE, functionContext = context }
+  progress:setCancelable(true)
+  local result = Runner.run(photos, targetDir, progress)
+  progress:done()
+
+  LrDialogs.message(TITLE, Report.summary(result), result.aborted and "critical" or "info")
+  showUnknown(result, targetDir)
+end)

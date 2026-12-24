@@ -19,7 +19,7 @@ function test(name, fn)
   end
 end
 
-for _, file in ipairs{ "test_rules", "test_naming", "test_log", "test_report" } do
+for _, file in ipairs{ "test_rules", "test_naming", "test_log", "test_report", "test_runner" } do
   local path = "tests/" .. file .. ".lua"
   local f = io.open(path)
   if f then
