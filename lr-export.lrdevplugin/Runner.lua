@@ -159,7 +159,7 @@ local function processPhoto(run, photo)
     return problem(run, name, tostring(mainPath))
   end
 
-  local file, moved = store(run, tmp, mainPath, Naming.relativeDir(path), Naming.stem(name, copyName))
+  local file, moved = store(run, tmp, mainPath, Naming.relativeDir(path, run.baseDir), Naming.stem(name, copyName))
   LrFileUtils.delete(tmp)
   if not file then return problem(run, name, moved) end
 
@@ -183,14 +183,14 @@ local function removeIfEmpty(dir)
   if empty then LrFileUtils.delete(dir) end
 end
 
-function Runner.run(photos, targetDir, progress)
+function Runner.run(photos, targetDir, progress, baseDir)
   local result = Report.new()
   local log, err = ExportLog.open(LrPathUtils.child(targetDir, LOG_NAME))
   if not log then
     result.aborted = "Protokoll nicht lesbar: " .. tostring(err)
     return result
   end
-  local run = { result = result, log = log, targetDir = targetDir }
+  local run = { result = result, log = log, targetDir = targetDir, baseDir = baseDir }
 
   for i, photo in ipairs(photos) do
     if progress:isCanceled() then

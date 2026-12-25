@@ -14,10 +14,34 @@ local Runner = require "Runner"
 
 local TITLE = "Bearbeitete Fotos sichern"
 
-local function askTarget(context, count)
+-- Zeile mit Pfad und Knopf, der einen Ordner in props[key] schreibt.
+local function folderRow(f, props, key, label)
+  return f:column {
+    spacing = f:label_spacing(),
+    f:static_text { title = label },
+    f:static_text { title = LrView.bind(key), width_in_chars = 60, truncation = "middle" },
+    f:push_button {
+      title = "Ordner wählen …",
+      action = function()
+        local chosen = LrDialogs.runOpenPanel {
+          title = label,
+          canChooseFiles = false,
+          canChooseDirectories = true,
+          canCreateDirectories = true,
+          allowsMultipleSelection = false,
+        }
+        if chosen then props[key] = chosen[1] end
+      end,
+    },
+  }
+end
+
+-- Liefert Zielordner und Basisordner ("" = keiner) oder nil.
+local function askFolders(context, count)
   local prefs = LrPrefs.prefsForPlugin()
   local props = LrBinding.makePropertyTable(context)
   props.targetDir = prefs.targetDir or ""
+  props.baseDir = prefs.baseDir or ""
   local f = LrView.osFactory()
   local button = LrDialogs.presentModalDialog {
     title = TITLE,
@@ -27,20 +51,11 @@ local function askTarget(context, count)
       bind_to_object = props,
       spacing = f:control_spacing(),
       f:static_text { title = count .. " ausgewählte Foto(s), Videos nicht mitgezählt" },
-      f:static_text { title = "Zielordner:" },
-      f:static_text { title = LrView.bind "targetDir", width_in_chars = 60, truncation = "middle" },
+      folderRow(f, props, "targetDir", "Zielordner"),
+      folderRow(f, props, "baseDir", "Basisordner: dieser Teil des Pfads entfällt (z. B. E:\\Fotos)"),
       f:push_button {
-        title = "Ordner wählen …",
-        action = function()
-          local chosen = LrDialogs.runOpenPanel {
-            title = "Zielordner wählen",
-            canChooseFiles = false,
-            canChooseDirectories = true,
-            canCreateDirectories = true,
-            allowsMultipleSelection = false,
-          }
-          if chosen then props.targetDir = chosen[1] end
-        end,
+        title = "Basisordner leeren",
+        action = function() props.baseDir = "" end,
       },
     },
   }
@@ -50,7 +65,8 @@ local function askTarget(context, count)
     return nil
   end
   prefs.targetDir = props.targetDir
-  return props.targetDir
+  prefs.baseDir = props.baseDir
+  return props.targetDir, props.baseDir
 end
 
 local function showUnknown(result, targetDir)
@@ -86,12 +102,12 @@ LrFunctionContext.postAsyncTaskWithContext("lrExportMarked", function(context)
     if photo:getRawMetadata("fileFormat") ~= "VIDEO" then count = count + 1 end
   end
 
-  local targetDir = askTarget(context, count)
+  local targetDir, baseDir = askFolders(context, count)
   if not targetDir then return end
 
   local progress = LrProgressScope { title = TITLE, functionContext = context }
   progress:setCancelable(true)
-  local result = Runner.run(photos, targetDir, progress)
+  local result = Runner.run(photos, targetDir, progress, baseDir)
   progress:done()
 
   LrDialogs.message(TITLE, Report.summary(result), result.aborted and "critical" or "info")
