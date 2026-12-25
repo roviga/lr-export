@@ -36,12 +36,13 @@ local function folderRow(f, props, key, label)
   }
 end
 
--- Liefert Zielordner und Basisordner ("" = keiner) oder nil.
+-- Liefert Zielordner, Basisordner ("" = keiner) und „Geänderte erneut exportieren“ oder nil.
 local function askFolders(context, count)
   local prefs = LrPrefs.prefsForPlugin()
   local props = LrBinding.makePropertyTable(context)
   props.targetDir = prefs.targetDir or ""
   props.baseDir = prefs.baseDir or ""
+  props.renewChanged = true
   local f = LrView.osFactory()
   local button = LrDialogs.presentModalDialog {
     title = TITLE,
@@ -57,6 +58,10 @@ local function askFolders(context, count)
         title = "Basisordner leeren",
         action = function() props.baseDir = "" end,
       },
+      f:checkbox {
+        title = "Seit dem letzten Export geänderte Fotos erneut exportieren (ersetzt die alte Exportdatei)",
+        value = LrView.bind "renewChanged",
+      },
     },
   }
   if button ~= "ok" then return nil end
@@ -66,7 +71,7 @@ local function askFolders(context, count)
   end
   prefs.targetDir = props.targetDir
   prefs.baseDir = props.baseDir
-  return props.targetDir, props.baseDir
+  return props.targetDir, props.baseDir, props.renewChanged
 end
 
 local function showUnknown(result, targetDir)
@@ -102,12 +107,12 @@ LrFunctionContext.postAsyncTaskWithContext("lrExportMarked", function(context)
     if photo:getRawMetadata("fileFormat") ~= "VIDEO" then count = count + 1 end
   end
 
-  local targetDir, baseDir = askFolders(context, count)
+  local targetDir, baseDir, renewChanged = askFolders(context, count)
   if not targetDir then return end
 
   local progress = LrProgressScope { title = TITLE, functionContext = context }
   progress:setCancelable(true)
-  local result = Runner.run(photos, targetDir, progress, baseDir)
+  local result = Runner.run(photos, targetDir, progress, baseDir, renewChanged)
   progress:done()
 
   LrDialogs.message(TITLE, Report.summary(result), result.aborted and "critical" or "info")

@@ -8,6 +8,7 @@ function Report.new()
     exported = { jpeg = 0, png = 0, original = 0 },
     skipped = 0,
     changed = 0, -- Teilmenge von skipped
+    renewed = 0, -- wegen Änderung neu exportiert
     failed = {},
     unknown = {},
     canceled = false,
@@ -23,6 +24,7 @@ function Report.summary(r)
   add("JPG: " .. r.exported.jpeg)
   add("PNG: " .. r.exported.png)
   add("RAW-Kopien: " .. r.exported.original)
+  add("Wegen Änderung neu exportiert: " .. r.renewed)
   add("Übersprungen: " .. r.skipped)
   add("Seit Export geändert: " .. r.changed)
   add("Fehlgeschlagen: " .. #r.failed)

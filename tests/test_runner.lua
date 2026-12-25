@@ -122,7 +122,7 @@ test("RAW-Kopie mit XMP, zweiter Lauf überspringt, Änderung wird gezählt", fu
   r = Runner.run({ p }, t, progress)
   eq(r.skipped, 1); eq(r.changed, 0)
   p.lastEditTime = 2
-  r = Runner.run({ p }, t, progress)
+  r = Runner.run({ p }, t, progress, nil, false)
   eq(r.skipped, 1); eq(r.changed, 1)
 end)
 test("gelöschte Exportdatei wird neu erzeugt", function()
@@ -215,4 +215,56 @@ test("Export ohne Basispfad, auch beim zweiten Lauf", function()
   Runner.run({ p }, t, progress, [[E:\Fotos]])
   eq(files[t .. [[\2025\2025-12-31\a.nef]]], "1")
   eq(Runner.run({ p }, t, progress, [[E:\Fotos]]).skipped, 1)
+end)
+test("geändertes Foto ersetzt seine alte Exportdatei (Standard)", function()
+  local t = newTarget()
+  local p = raw("1", "a.nef", edited)
+  Runner.run({ p }, t, progress)
+  p.lastEditTime = 2
+  files[t .. [[\E\f\a.png]]] = "alt"
+  local r = Runner.run({ p }, t, progress)
+  eq(r.renewed, 1); eq(r.skipped, 0); eq(r.exported.png, 1)
+  eq(files[t .. [[\E\f\a.png]]], "1"); eq(files[t .. [[\E\f\a-2.png]]], nil)
+  eq(dirs[t .. [[\_lr-export-tmp]]], nil)
+  eq(Runner.run({ p }, t, progress).skipped, 1)
+end)
+test("geänderte RAW-Kopie wird samt XMP ersetzt", function()
+  local t = newTarget()
+  local p = raw("1", "a.nef")
+  Runner.run({ p }, t, progress)
+  p.lastEditTime = 2
+  local r = Runner.run({ p }, t, progress)
+  eq(r.renewed, 1); eq(files[t .. [[\E\f\a-2.nef]]], nil); eq(files[t .. [[\E\f\a.xmp]]], "1")
+end)
+test("neu bearbeitetes RAW: PNG kommt dazu, RAW-Kopie bleibt", function()
+  local t = newTarget()
+  local p = raw("1", "a.nef")
+  Runner.run({ p }, t, progress)
+  p.lastEditTime, p.develop = 2, edited.develop
+  local r = Runner.run({ p }, t, progress)
+  eq(r.exported.png, 1); eq(files[t .. [[\E\f\a.png]]], "1"); eq(files[t .. [[\E\f\a.nef]]], "1")
+end)
+test("scheitert der neue Export, bleibt die alte Datei", function()
+  local t = newTarget()
+  local p = raw("1", "a.nef", edited)
+  Runner.run({ p }, t, progress)
+  p.lastEditTime = 2
+  renderError["1"] = "kaputt"
+  local r = Runner.run({ p }, t, progress)
+  eq(#r.failed, 1); eq(r.renewed, 0); eq(files[t .. [[\E\f\a.png]]], "1")
+end)
+test("scheitert das Verschieben, kommt die alte Datei zurück", function()
+  local t = newTarget()
+  local p = raw("1", "a.nef", edited)
+  Runner.run({ p }, t, progress)
+  p.lastEditTime = 2
+  files[t .. [[\E\f\a.png]]] = "alt"
+  local move = fake.LrFileUtils.move
+  fake.LrFileUtils.move = function(a, b)
+    if files[a] == "1" then return false, "gesperrt" end
+    return move(a, b)
+  end
+  local r = Runner.run({ p }, t, progress)
+  fake.LrFileUtils.move = move
+  eq(#r.failed, 1); eq(files[t .. [[\E\f\a.png]]], "alt")
 end)

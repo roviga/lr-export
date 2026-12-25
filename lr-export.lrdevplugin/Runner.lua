@@ -65,6 +65,14 @@ local function render(photo, kind, tmp)
   return ok, pathOrMessage
 end
 
+-- Der Verzeichnis-Iterator funktioniert nur in einer for-Schleife, die ganz durchläuft.
+local function removeIfEmpty(dir)
+  if not exists(dir) then return end
+  local empty = true
+  for _ in LrFileUtils.directoryEntries(dir) do empty = false end
+  if empty then LrFileUtils.delete(dir) end
+end
+
 local function undo(moved)
   for _, path in ipairs(moved) do LrFileUtils.delete(path) end
 end
@@ -102,6 +110,37 @@ local function store(run, tmp, mainPath, relDir, stem)
   return (relDir == "" and mainFile or relDir .. "/" .. mainFile), moved
 end
 
+-- Legt die eigene frühere Exportdatei (bei RAW-Kopien samt .xmp) beiseite.
+-- Liefert eine Funktion, die sie zurückholt, oder nil und den Grund.
+local function setAside(run, entry, aside, sourcePath)
+  local old = join(run.targetDir, entry.file)
+  local candidates = { old }
+  if entry.kind == "original" then
+    local sidecar = old:gsub("%.[^%.\\/]*$", "") .. ".xmp"
+    if sidecar ~= old then candidates[2] = sidecar end
+  end
+
+  local kept = {}
+  local function restore()
+    for _, item in ipairs(kept) do LrFileUtils.move(item.aside, item.original) end
+  end
+
+  LrFileUtils.createAllDirectories(aside)
+  for _, path in ipairs(candidates) do
+    -- Ein Original wird nie angefasst.
+    if path:lower() ~= sourcePath:lower() and exists(path) then
+      local destination = LrPathUtils.child(aside, LrPathUtils.leafName(path))
+      local ok, reason = LrFileUtils.move(path, destination)
+      if not ok then
+        restore()
+        return nil, "Alte Exportdatei lässt sich nicht ersetzen: " .. tostring(reason)
+      end
+      kept[#kept + 1] = { original = path, aside = destination }
+    end
+  end
+  return restore
+end
+
 local function processPhoto(run, photo)
   local result, log = run.result, run.log
   local fileFormat = photo:getRawMetadata("fileFormat")
@@ -120,17 +159,24 @@ local function processPhoto(run, photo)
 
   local id = photo:getRawMetadata("uuid")
   local stamp = tostring(photo:getRawMetadata("lastEditTime"))
+  local previous -- eigener früherer Export, der erneuert wird
   local done = log:get(id)
   if done and exists(join(run.targetDir, done.file)) then
-    result.skipped = result.skipped + 1
-    if done.stamp ~= stamp then result.changed = result.changed + 1 end
-    return
+    if done.stamp == stamp or not run.renewChanged then
+      result.skipped = result.skipped + 1
+      if done.stamp ~= stamp then result.changed = result.changed + 1 end
+      return
+    end
+    previous = done
   end
   if kind == "original" then
     local copy = log:originalFor(path)
     if copy and exists(join(run.targetDir, copy.file)) then
-      result.skipped = result.skipped + 1
-      return
+      if copy.id ~= id then
+        result.skipped = result.skipped + 1
+        return
+      end
+      previous = copy
     end
   end
   if not exists(path) then
@@ -159,9 +205,25 @@ local function processPhoto(run, photo)
     return problem(run, name, tostring(mainPath))
   end
 
+  -- Erst jetzt, nach erfolgreichem Rendern, die alte Datei derselben Art ersetzen.
+  -- Eine andere Art (z. B. RAW-Kopie vor der Bearbeitung) bleibt erhalten.
+  local aside, restore = tmp .. "-alt", function() end
+  if previous and previous.kind == kind then
+    local reason
+    restore, reason = setAside(run, previous, aside, path)
+    if not restore then
+      LrFileUtils.delete(tmp)
+      return problem(run, name, reason)
+    end
+  end
+
   local file, moved = store(run, tmp, mainPath, Naming.relativeDir(path, run.baseDir), Naming.stem(name, copyName))
   LrFileUtils.delete(tmp)
-  if not file then return problem(run, name, moved) end
+  if not file then
+    restore()
+    LrTasks.pcall(removeIfEmpty, aside)
+    return problem(run, name, moved)
+  end
 
   local added, err = log:add {
     id = id, file = file, kind = kind, stamp = stamp, source = path,
@@ -169,28 +231,26 @@ local function processPhoto(run, photo)
   }
   if not added then
     undo(moved)
+    restore()
+    LrTasks.pcall(removeIfEmpty, aside)
     result.aborted = "Protokoll nicht schreibbar: " .. tostring(err)
     return
   end
+  if exists(aside) then LrFileUtils.delete(aside) end
   result.exported[kind] = result.exported[kind] + 1
+  if previous then result.renewed = result.renewed + 1 end
 end
 
--- Der Verzeichnis-Iterator funktioniert nur in einer for-Schleife, die ganz durchläuft.
-local function removeIfEmpty(dir)
-  if not exists(dir) then return end
-  local empty = true
-  for _ in LrFileUtils.directoryEntries(dir) do empty = false end
-  if empty then LrFileUtils.delete(dir) end
-end
-
-function Runner.run(photos, targetDir, progress, baseDir)
+-- renewChanged: seit dem Export geänderte Fotos erneut exportieren (Standard: ja).
+function Runner.run(photos, targetDir, progress, baseDir, renewChanged)
   local result = Report.new()
   local log, err = ExportLog.open(LrPathUtils.child(targetDir, LOG_NAME))
   if not log then
     result.aborted = "Protokoll nicht lesbar: " .. tostring(err)
     return result
   end
-  local run = { result = result, log = log, targetDir = targetDir, baseDir = baseDir }
+  local run = { result = result, log = log, targetDir = targetDir, baseDir = baseDir,
+    renewChanged = renewChanged ~= false }
 
   for i, photo in ipairs(photos) do
     if progress:isCanceled() then
