@@ -11,13 +11,14 @@ local Common = require "Common"
 
 local TITLE = Common.TITLE
 
--- Liefert Zielordner, Basisordner ("" = keiner) und „Geänderte erneut exportieren“ oder nil.
+-- Liefert Zielordner, Basisordner ("" = keiner) „Geänderte erneut exportieren“ und PNG-Farbtiefe oder nil.
 local function askFolders(context, count)
   local prefs = LrPrefs.prefsForPlugin()
   local props = LrBinding.makePropertyTable(context)
   props.targetDir = prefs.targetDir or ""
   props.baseDir = prefs.baseDir or ""
   props.renewChanged = true
+  props.bitDepth = 16
   local f = LrView.osFactory()
   local button = LrDialogs.presentModalDialog {
     title = TITLE,
@@ -37,6 +38,7 @@ local function askFolders(context, count)
         title = Common.RENEW_LABEL,
         value = LrView.bind "renewChanged",
       },
+      Common.depthRow(f, "bitDepth"),
     },
   }
   if button ~= "ok" then return nil end
@@ -47,7 +49,7 @@ local function askFolders(context, count)
   end
   prefs.targetDir = props.targetDir
   prefs.baseDir = props.baseDir
-  return props.targetDir, props.baseDir, props.renewChanged
+  return props.targetDir, props.baseDir, props.renewChanged, props.bitDepth
 end
 
 LrFunctionContext.postAsyncTaskWithContext("lrExportMarked", function(context)
@@ -66,10 +68,10 @@ LrFunctionContext.postAsyncTaskWithContext("lrExportMarked", function(context)
     if photo:getRawMetadata("fileFormat") ~= "VIDEO" then count = count + 1 end
   end
 
-  local targetDir, baseDir, renewChanged = askFolders(context, count)
+  local targetDir, baseDir, renewChanged, bitDepth = askFolders(context, count)
   if not targetDir then return end
 
   local progress = LrProgressScope { title = TITLE, functionContext = context }
   progress:setCancelable(true)
-  Common.runAndReport(photos, targetDir, baseDir, renewChanged, progress)
+  Common.runAndReport(photos, targetDir, baseDir, renewChanged, bitDepth, progress)
 end)

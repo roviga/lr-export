@@ -9,8 +9,8 @@ Exportiert ausgewählte Fotos so, dass deine Bearbeitungen als fertige Bilder vo
 | Original | Ergebnis |
 |---|---|
 | JPG, HEIC | JPG, Qualität 100, sRGB |
-| TIFF, PSD, PNG | PNG, 16 Bit, Adobe RGB |
-| RAW/DNG, bearbeitet | PNG, 16 Bit, Adobe RGB |
+| TIFF, PSD, PNG | PNG, 16 Bit (wählbar 8 Bit), Adobe RGB |
+| RAW/DNG, bearbeitet | PNG, 16 Bit (wählbar 8 Bit), Adobe RGB |
 | RAW/DNG, unbearbeitet | Kopie der Originaldatei mit Metadaten (XMP-Begleitdatei, bei DNG eingebettet) |
 | Videos | werden ignoriert |
 | andere Formate | kein Export, Anzeige in einem Meldefenster |
@@ -47,7 +47,7 @@ Lightroom Classic ab 8.4. Ausprobiert mit 16.0.1 unter Windows; macOS ist ungete
 
 Im Zielordner legt das Plugin `_lr-export-protokoll.tsv` an. Es merkt sich darin, was schon exportiert ist. Die Datei enthält die Pfade deiner Originale.
 
-PNGs in 16 Bit sind groß (bei 24 Megapixeln grob 100 MB und mehr). Unter 500 MB freiem Speicher stoppt der Lauf.
+PNGs in 16 Bit sind groß (bei 24 Megapixeln grob 100 MB und mehr). Mit „PNG-Farbtiefe: 8 Bit“ werden sie deutlich kleiner, haben aber weniger Reserven für spätere Nachbearbeitung. Die Wahl gilt für neu erzeugte Dateien; schon Exportiertes bleibt, wie es ist. Unter 500 MB freiem Speicher stoppt der Lauf.
 
 ## Entwicklung
 
@@ -60,6 +60,10 @@ luajit tests/run.lua
 ## Haftung und Marken
 
 Ohne Gewähr. Behalte immer eine Sicherung deiner Originale und deines Katalogs. Adobe und Lightroom sind Marken von Adobe; dieses Projekt steht in keiner Verbindung zu Adobe.
+
+## Autor
+
+Roland Brunner ([roviga](https://github.com/roviga))
 
 ## Lizenz
 

@@ -12,8 +12,8 @@ local fake = {
 local previousImport, previousRunner = import, package.loaded.Runner
 import = function(name) return assert(fake[name], name) end
 local Report = require "Report"
-package.loaded.Runner = { run = function(photos, targetDir, progress, baseDir, renew)
-  runs[#runs + 1] = { photos = photos, targetDir = targetDir, baseDir = baseDir, renew = renew }
+package.loaded.Runner = { run = function(photos, targetDir, progress, baseDir, renew, bitDepth)
+  runs[#runs + 1] = { photos = photos, targetDir = targetDir, baseDir = baseDir, renew = renew, bitDepth = bitDepth }
   return Report.new()
 end }
 package.loaded.Common = nil
@@ -44,10 +44,10 @@ local function context(settings)
 end
 
 test("rendert nichts selbst und übergibt Fotos und Optionen an den Runner", function()
-  local c, skipped = context{ sichernTargetDir = "E:\\Save", sichernBaseDir = "E:\\Fotos", sichernRenewChanged = true }
+  local c, skipped = context{ sichernTargetDir = "E:\\Save", sichernBaseDir = "E:\\Fotos", sichernRenewChanged = true, sichernBitDepth = 8 }
   provider.processRenderedPhotos(nil, c)
   eq(skipped(), 2); eq(#runs, 1); eq(#runs[1].photos, 2)
-  eq(runs[1].targetDir, "E:\\Save"); eq(runs[1].baseDir, "E:\\Fotos"); eq(runs[1].renew, true)
+  eq(runs[1].targetDir, "E:\\Save"); eq(runs[1].baseDir, "E:\\Fotos"); eq(runs[1].renew, true); eq(runs[1].bitDepth, 8)
   eq(messages[#messages]:find("PNG: 0", 1, true) ~= nil, true)
 end)
 test("ohne gültigen Zielordner läuft nichts", function()
@@ -66,6 +66,12 @@ test("Exportieren ist ohne Zielordner gesperrt, Ordner werden vorbelegt", functi
   props.sichernTargetDir = ""
   observers.sichernTargetDir(props)
   eq(props.LR_cantExportBecause ~= nil, true)
+end)
+test("PNG-Farbtiefe ist standardmäßig 16 Bit", function()
+  for _, field in ipairs(provider.exportPresetFields) do
+    if field.key == "sichernBitDepth" then eq(field.default, 16); return end
+  end
+  error("Feld fehlt")
 end)
 test("Häkchen für Geänderte ist standardmäßig an", function()
   for _, field in ipairs(provider.exportPresetFields) do

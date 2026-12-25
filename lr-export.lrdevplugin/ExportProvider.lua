@@ -12,6 +12,7 @@ provider.exportPresetFields = {
   { key = "sichernTargetDir", default = "" },
   { key = "sichernBaseDir", default = "" },
   { key = "sichernRenewChanged", default = true },
+  { key = "sichernBitDepth", default = 16 },
 }
 
 -- Diese Einstellungen bestimmen die Exportregeln, nicht das Fenster.
@@ -48,6 +49,7 @@ function provider.sectionsForTopOfDialog(f, props)
           action = function() props.sichernBaseDir = "" end,
         },
         f:checkbox { title = Common.RENEW_LABEL, value = LrView.bind "sichernRenewChanged" },
+        Common.depthRow(f, "sichernBitDepth"),
       },
     },
   }
@@ -68,7 +70,7 @@ function provider.processRenderedPhotos(_, exportContext)
     return
   end
   Common.runAndReport(photos, settings.sichernTargetDir, settings.sichernBaseDir,
-    settings.sichernRenewChanged, progress)
+    settings.sichernRenewChanged, settings.sichernBitDepth, progress)
 end
 
 return provider

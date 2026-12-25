@@ -53,10 +53,10 @@ local function problem(run, name, reason)
   end
 end
 
-local function render(photo, kind, tmp)
+local function render(photo, kind, tmp, bitDepth)
   local session = LrExportSession {
     photosToExport = { photo },
-    exportSettings = Rules.exportSettings(kind, tmp),
+    exportSettings = Rules.exportSettings(kind, tmp, bitDepth),
   }
   local ok, pathOrMessage = false, "Lightroom hat nichts exportiert"
   for _, rendition in session:renditions() do
@@ -199,7 +199,7 @@ local function processPhoto(run, photo)
   LrFileUtils.createAllDirectories(tmp)
   if not exists(tmp) then return problem(run, name, "Zwischenordner lässt sich nicht anlegen") end
 
-  local ok, mainPath = render(photo, kind, tmp)
+  local ok, mainPath = render(photo, kind, tmp, run.bitDepth)
   if not ok then
     LrFileUtils.delete(tmp)
     return problem(run, name, tostring(mainPath))
@@ -242,7 +242,8 @@ local function processPhoto(run, photo)
 end
 
 -- renewChanged: seit dem Export geänderte Fotos erneut exportieren (Standard: ja).
-function Runner.run(photos, targetDir, progress, baseDir, renewChanged)
+-- bitDepth: Farbtiefe der PNGs, 8 oder 16 (Standard: 16).
+function Runner.run(photos, targetDir, progress, baseDir, renewChanged, bitDepth)
   local result = Report.new()
   local log, err = ExportLog.open(LrPathUtils.child(targetDir, LOG_NAME))
   if not log then
@@ -250,7 +251,7 @@ function Runner.run(photos, targetDir, progress, baseDir, renewChanged)
     return result
   end
   local run = { result = result, log = log, targetDir = targetDir, baseDir = baseDir,
-    renewChanged = renewChanged ~= false }
+    renewChanged = renewChanged ~= false, bitDepth = bitDepth }
 
   for i, photo in ipairs(photos) do
     if progress:isCanceled() then

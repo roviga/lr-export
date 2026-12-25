@@ -1,6 +1,7 @@
 -- Runner gegen ein nachgebautes SDK: Dateien im Speicher, nur das Protokoll ist echt.
 local files, dirs, renderError = {}, {}, {}
 local freeSpace, renderThrows, renders = nil, {}, 0
+local lastSettings
 
 local function parent(p) return p:match("^(.*)\\[^\\]*$") end
 local fake = {
@@ -54,6 +55,7 @@ local fake = {
   LrTasks = { pcall = pcall },
   LrExportSession = function(args)
     local photo, s = args.photosToExport[1], args.exportSettings
+    lastSettings = s
     return { renditions = function()
       local done
       return function()
@@ -267,4 +269,11 @@ test("scheitert das Verschieben, kommt die alte Datei zurück", function()
   local r = Runner.run({ p }, t, progress)
   fake.LrFileUtils.move = move
   eq(#r.failed, 1); eq(files[t .. [[\E\f\a.png]]], "alt")
+end)
+test("PNG ist 16 Bit, auf Wunsch 8 Bit", function()
+  local t = newTarget()
+  Runner.run({ raw("1", "a.nef", edited) }, t, progress)
+  eq(lastSettings.LR_export_bitDepth, 16)
+  Runner.run({ raw("2", "b.nef", edited) }, t, progress, nil, true, 8)
+  eq(lastSettings.LR_export_bitDepth, 8)
 end)

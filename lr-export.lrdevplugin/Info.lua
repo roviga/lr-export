@@ -5,6 +5,8 @@ return {
   LrSdkMinimumVersion = 8.0,
   LrToolkitIdentifier = "at.lrexport.sichern",
   LrPluginName = "Bearbeitete Fotos sichern",
+  LrPluginInfoUrl = "https://github.com/roviga/lr-export",
+  LrPluginInfoProvider = "PluginInfo.lua",
   LrLibraryMenuItems = { menuItem },
   LrExportMenuItems = { menuItem },
   LrExportServiceProvider = { title = "Bearbeitete Fotos sichern", file = "ExportProvider.lua" },

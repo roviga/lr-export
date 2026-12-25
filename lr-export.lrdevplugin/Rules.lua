@@ -32,7 +32,7 @@ function Rules.classify(fileFormat, fileName, settings)
   return BY_EXTENSION[ext] or "unknown"
 end
 
-function Rules.exportSettings(kind, tmpDir)
+function Rules.exportSettings(kind, tmpDir, bitDepth)
   local s = {
     LR_export_destinationType = "specificFolder",
     LR_export_destinationPathPrefix = tmpDir,
@@ -61,7 +61,7 @@ function Rules.exportSettings(kind, tmpDir)
     s.LR_extensionCase = "lowercase"
   elseif kind == "png" then
     s.LR_format = "PNG"
-    s.LR_export_bitDepth = 16
+    s.LR_export_bitDepth = bitDepth == 8 and 8 or 16
     s.LR_export_colorSpace = "AdobeRGB"
     s.LR_extensionCase = "lowercase"
   else
