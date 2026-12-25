@@ -7,5 +7,6 @@ return {
   LrPluginName = "Bearbeitete Fotos sichern",
   LrLibraryMenuItems = { menuItem },
   LrExportMenuItems = { menuItem },
+  LrExportServiceProvider = { title = "Bearbeitete Fotos sichern", file = "ExportProvider.lua" },
   VERSION = { major = 1, minor = 0, revision = 0 },
 }
