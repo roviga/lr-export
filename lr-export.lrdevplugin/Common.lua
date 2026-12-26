@@ -13,6 +13,11 @@ Common.TITLE = "Bearbeitete Fotos sichern"
 Common.BASE_LABEL = "Basisordner: dieser Teil des Pfads entfällt (z. B. E:\\Fotos)"
 Common.RENEW_LABEL = "Seit dem letzten Export geänderte Fotos erneut exportieren (ersetzt die alte Exportdatei)"
 Common.DEPTH_LABEL = "PNG-Farbtiefe:"
+Common.PARALLEL_LABEL = "Gleichzeitige Exporte:"
+Common.PARALLEL_HELP = "So viele Fotos exportiert das Plugin zur selben Zeit. Mehr kann schneller sein, "
+  .. "braucht aber mehr Arbeitsspeicher und Rechenleistung und macht Lightroom zäher. Ob mehr als 5 "
+  .. "etwas bringt, hängt von Rechner und Lightroom ab. Beim Abbrechen werden die laufenden Fotos "
+  .. "noch fertig exportiert."
 
 -- Liefert eine Meldung, wenn der Zielordner nicht taugt, sonst nil.
 function Common.targetProblem(targetDir)
@@ -56,6 +61,19 @@ function Common.depthRow(f, key)
   }
 end
 
+function Common.parallelRow(f, key)
+  local items = {}
+  for n = 3, 10 do items[#items + 1] = { title = tostring(n), value = n } end
+  return f:column {
+    spacing = f:label_spacing(),
+    f:row {
+      f:static_text { title = Common.PARALLEL_LABEL },
+      f:popup_menu { value = LrView.bind(key), items = items },
+    },
+    f:static_text { title = Common.PARALLEL_HELP, width_in_chars = 60, height_in_lines = 4 },
+  }
+end
+
 local function showUnknown(result, targetDir)
   local message, full = Report.unknownMessage(result)
   if not message then return end
@@ -73,8 +91,8 @@ local function showUnknown(result, targetDir)
   LrDialogs.message("Unbekannte Bilddateien", message, "warning")
 end
 
-function Common.runAndReport(photos, targetDir, baseDir, renewChanged, bitDepth, progress)
-  local result = Runner.run(photos, targetDir, progress, baseDir, renewChanged, bitDepth)
+function Common.runAndReport(photos, targetDir, baseDir, renewChanged, bitDepth, parallel, progress)
+  local result = Runner.run(photos, targetDir, progress, baseDir, renewChanged, bitDepth, parallel)
   progress:done()
   LrDialogs.message(Common.TITLE, Report.summary(result), result.aborted and "critical" or "info")
   showUnknown(result, targetDir)

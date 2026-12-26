@@ -1,4 +1,6 @@
 -- Export-Schleife: je Foto in einen Zwischenordner rendern, verschieben, protokollieren.
+-- Mehrere Fotos laufen gleichzeitig. Die Aufgaben wechseln sich nur beim Warten ab.
+local LrDate = import "LrDate"
 local LrExportSession = import "LrExportSession"
 local LrFileUtils = import "LrFileUtils"
 local LrPathUtils = import "LrPathUtils"
@@ -8,13 +10,17 @@ local Rules = require "Rules"
 local Naming = require "Naming"
 local ExportLog = require "ExportLog"
 local Report = require "Report"
+local Timing = require "Timing"
 
 local Runner = {}
 
 local LOG_NAME = "_lr-export-protokoll.tsv"
 local TMP_NAME = "_lr-export-tmp"
+local TIMING_NAME = "_lr-export-zeiten.tsv"
 -- Ein 16-Bit-PNG kann weit über 100 MB groß werden.
 local MIN_FREE_BYTES = 500 * 1024 * 1024
+-- So viele Fotos rendern gleichzeitig: wählbar, außerhalb der Grenzen wird gekappt.
+local PARALLEL_MIN, PARALLEL_MAX, PARALLEL_DEFAULT = 3, 10, 5
 local DISK_FULL = "Zu wenig freier Speicher im Zielordner (unter 500 MB)"
 
 local function join(base, relative)
@@ -141,14 +147,14 @@ local function setAside(run, entry, aside, sourcePath)
   return restore
 end
 
-local function processPhoto(run, photo)
+local function processPhoto(run, photo, job)
   local result, log = run.result, run.log
   local fileFormat = photo:getRawMetadata("fileFormat")
   if fileFormat == "VIDEO" then return end
 
   local path = photo:getRawMetadata("path")
   local name = LrPathUtils.leafName(path)
-  run.name = name
+  job.name = name
   local settings
   if fileFormat == "RAW" or fileFormat == "DNG" then settings = photo:getDevelopSettings() end
   local kind = Rules.classify(fileFormat, name, settings)
@@ -170,6 +176,9 @@ local function processPhoto(run, photo)
     previous = done
   end
   if kind == "original" then
+    -- Virtuelle Kopien derselben Datei nacheinander, sonst entstünde die RAW-Kopie doppelt.
+    while run.busy[path] do LrTasks.sleep(0.05) end
+    run.busy[path], job.busy = true, path
     local copy = log:originalFor(path)
     if copy and exists(join(run.targetDir, copy.file)) then
       if copy.id ~= id then
@@ -194,12 +203,18 @@ local function processPhoto(run, photo)
 
   -- Eigener Zwischenordner je Foto; nur er wird geleert.
   local tmp = LrPathUtils.child(LrPathUtils.child(run.targetDir, TMP_NAME), id)
-  run.tmp = tmp
+  job.tmp = tmp
   if exists(tmp) then LrFileUtils.delete(tmp) end
   LrFileUtils.createAllDirectories(tmp)
   if not exists(tmp) then return problem(run, name, "Zwischenordner lässt sich nicht anlegen") end
 
+  local start = LrDate.currentTime()
   local ok, mainPath = render(photo, kind, tmp, run.bitDepth)
+  -- Die Messung ist Beiwerk: Ein Fehler dabei darf den Export nicht stören.
+  LrTasks.pcall(Timing.append, LrPathUtils.child(run.targetDir, TIMING_NAME), {
+    seconds = LrDate.currentTime() - start, kind = kind, ok = ok, source = path,
+    bitDepth = kind == "png" and (run.bitDepth == 8 and 8 or 16) or nil,
+  })
   if not ok then
     LrFileUtils.delete(tmp)
     return problem(run, name, tostring(mainPath))
@@ -243,7 +258,8 @@ end
 
 -- renewChanged: seit dem Export geänderte Fotos erneut exportieren (Standard: ja).
 -- bitDepth: Farbtiefe der PNGs, 8 oder 16 (Standard: 16).
-function Runner.run(photos, targetDir, progress, baseDir, renewChanged, bitDepth)
+-- parallel: gleichzeitige Exporte, 3 bis 10 (Standard: 5).
+function Runner.run(photos, targetDir, progress, baseDir, renewChanged, bitDepth, parallel)
   local result = Report.new()
   local log, err = ExportLog.open(LrPathUtils.child(targetDir, LOG_NAME))
   if not log then
@@ -251,23 +267,45 @@ function Runner.run(photos, targetDir, progress, baseDir, renewChanged, bitDepth
     return result
   end
   local run = { result = result, log = log, targetDir = targetDir, baseDir = baseDir,
-    renewChanged = renewChanged ~= false, bitDepth = bitDepth }
+    renewChanged = renewChanged ~= false, bitDepth = bitDepth, busy = {} }
 
-  for i, photo in ipairs(photos) do
-    if progress:isCanceled() then
-      result.canceled = true
-      break
-    end
-    progress:setPortionComplete(i - 1, #photos)
-    progress:setCaption(i .. " von " .. #photos)
-    run.name, run.tmp = "Foto " .. i, nil
-    local ok, message = LrTasks.pcall(processPhoto, run, photo)
-    if not ok then
-      result.failed[#result.failed + 1] = { name = run.name, reason = tostring(message) }
-      if run.tmp then LrTasks.pcall(LrFileUtils.delete, run.tmp) end
-    end
-    if result.aborted then break end
+  local total, taken, finished, active = #photos, 0, 0, 0
+  local function showProgress()
+    progress:setPortionComplete(finished, total)
+    progress:setCaption(finished .. " von " .. total)
   end
+
+  local function worker()
+    while not result.aborted and taken < total do
+      if progress:isCanceled() then
+        result.canceled = true
+        break
+      end
+      taken = taken + 1
+      local photo, job = photos[taken], { name = "Foto " .. taken }
+      local ok, message = LrTasks.pcall(processPhoto, run, photo, job)
+      if not ok then
+        result.failed[#result.failed + 1] = { name = job.name, reason = tostring(message) }
+        if job.tmp then LrTasks.pcall(LrFileUtils.delete, job.tmp) end
+      end
+      if job.busy then run.busy[job.busy] = nil end
+      finished = finished + 1
+      showProgress()
+    end
+  end
+
+  showProgress()
+  local workers = math.max(PARALLEL_MIN, math.min(PARALLEL_MAX, math.floor(tonumber(parallel) or PARALLEL_DEFAULT)))
+  for _ = 1, math.min(workers, total) do
+    active = active + 1
+    LrTasks.startAsyncTask(function()
+      -- Auch bei einem unerwarteten Fehler abmelden, sonst wartet der Lauf ewig.
+      local ok, message = LrTasks.pcall(worker)
+      if not ok then result.aborted = tostring(message) end
+      active = active - 1
+    end)
+  end
+  while active > 0 do LrTasks.sleep(0.1) end
 
   -- Ein Fehler beim Aufräumen darf den Bericht nicht verschlucken.
   LrTasks.pcall(removeIfEmpty, LrPathUtils.child(targetDir, TMP_NAME))

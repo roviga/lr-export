@@ -2,6 +2,19 @@
 local files, dirs, renderError = {}, {}, {}
 local freeSpace, renderThrows, renders = nil, {}, 0
 local lastSettings
+local clock = 0
+local tasks, inFlight, maxInFlight = {}, 0, 0
+-- Wie in Lightroom laufen Aufgaben abwechselnd und geben nur beim Warten ab.
+local function sleep()
+  if coroutine.running() then return coroutine.yield() end
+  for i = #tasks, 1, -1 do
+    if coroutine.status(tasks[i]) == "dead" then table.remove(tasks, i) end
+  end
+  for _, task in ipairs(tasks) do
+    local ok, err = coroutine.resume(task)
+    assert(ok, err)
+  end
+end
 
 local function parent(p) return p:match("^(.*)\\[^\\]*$") end
 local fake = {
@@ -52,7 +65,12 @@ local fake = {
     end,
     volumeAttributes = function() return { fileSystemFreeSize = freeSpace or 10 ^ 12 } end,
   },
-  LrTasks = { pcall = pcall },
+  LrTasks = {
+    pcall = pcall,
+    sleep = sleep,
+    startAsyncTask = function(fn) tasks[#tasks + 1] = coroutine.create(fn) end,
+  },
+  LrDate = { currentTime = function() return clock end },
   LrExportSession = function(args)
     local photo, s = args.photosToExport[1], args.exportSettings
     lastSettings = s
@@ -63,6 +81,12 @@ local fake = {
         done = true
         return 1, { waitForRender = function()
           renders = renders + 1
+          local begin = clock
+          inFlight = inFlight + 1
+          maxInFlight = math.max(maxInFlight, inFlight)
+          if coroutine.running() then coroutine.yield() end
+          inFlight = inFlight - 1
+          clock = begin + 12.34
           if renderThrows[photo.uuid] then error("Absturz beim Rendern") end
           if renderError[photo.uuid] then return false, renderError[photo.uuid] end
           local name = photo.path:match("[^\\]*$")
@@ -103,6 +127,7 @@ local progress = {
 local function newTarget()
   files, dirs, renderError = {}, {}, {}
   freeSpace, renderThrows, renders = nil, {}, 0
+  tasks, inFlight, maxInFlight = {}, 0, 0
   local name = os.tmpname()
   if name:sub(1, 1) == "\\" then name = os.getenv("TEMP") .. name end
   os.remove(name)
@@ -191,7 +216,7 @@ test("Platte läuft beim Rendern voll: Stopp nach dem ersten Fehler", function()
   fake.LrFileUtils.volumeAttributes = function()
     return { fileSystemFreeSize = renders > 0 and 1024 or 10 ^ 12 }
   end
-  r = Runner.run({ raw("1", "a.nef"), raw("2", "b.nef") }, t, full)
+  r = Runner.run({ raw("1", "a.nef"), raw("2", "b.nef"), raw("3", "c.nef"), raw("4", "d.nef") }, t, full)
   fake.LrFileUtils.volumeAttributes = attrs
   eq(r.aborted ~= nil, true); eq(renders, 1); eq(#r.failed, 1)
 end)
@@ -276,4 +301,51 @@ test("PNG ist 16 Bit, auf Wunsch 8 Bit", function()
   eq(lastSettings.LR_export_bitDepth, 16)
   Runner.run({ raw("2", "b.nef", edited) }, t, progress, nil, true, 8)
   eq(lastSettings.LR_export_bitDepth, 8)
+end)
+local function timings(target)
+  local f = io.open(target .. "\\_lr-export-zeiten.tsv", "r")
+  if not f then return {} end
+  local lines = {}
+  for line in f:lines() do lines[#lines + 1] = line end
+  f:close()
+  return lines
+end
+
+test("Renderdauer je Foto steht in der Zeitdatei, Übersprungenes nicht", function()
+  local t = newTarget()
+  local a, b = raw("1", "a.nef", edited), raw("2", "b.nef")
+  Runner.run({ a, b }, t, progress, nil, true, 8)
+  local lines = timings(t)
+  eq(#lines, 3)
+  eq(lines[1], "Zeitpunkt\tSekunden\tArt\tBit\tErgebnis\tQuelle")
+  eq(lines[2]:match("\t(.*)$"), "12,3\tpng\t8\tok\t" .. a.path)
+  eq(lines[3]:match("\t(.*)$"), "12,3\toriginal\t\tok\t" .. b.path)
+  Runner.run({ a, b }, t, progress)
+  eq(#timings(t), 3)
+end)
+test("Fehlgeschlagenes Rendern wird mit seiner Dauer vermerkt", function()
+  local t = newTarget()
+  local p = raw("1", "a.nef", edited)
+  renderError["1"] = "kaputt"
+  Runner.run({ p }, t, progress)
+  eq(timings(t)[2]:match("\t(.*)$"), "12,3\tpng\t16\tFehler\t" .. p.path)
+end)
+test("nicht schreibbare Zeitdatei stört den Export nicht", function()
+  local t = newTarget()
+  assert(os.execute('mkdir "' .. t .. '\\_lr-export-zeiten.tsv"') == 0)
+  local r = Runner.run({ raw("1", "a.nef", edited) }, t, progress)
+  eq(r.exported.png, 1); eq(#r.failed, 0); eq(r.aborted, nil)
+end)
+test("Zahl gleichzeitiger Exporte: Standard 5, wählbar von 3 bis 10", function()
+  for _, case in ipairs{ { nil, 5 }, { 7, 7 }, { 10, 10 }, { 1, 3 }, { 50, 10 } } do
+    local t = newTarget()
+    local photos = {}
+    for i = 1, 12 do photos[i] = raw(tostring(i), "f" .. i .. ".nef", edited) end
+    local done = {}
+    local r = Runner.run(photos, t, { isCanceled = function() return false end,
+      setCaption = function(_, text) done[#done + 1] = text end,
+      setPortionComplete = function() end }, nil, true, 16, case[1])
+    eq(maxInFlight, case[2]); eq(r.exported.png, 12); eq(done[#done], "12 von 12")
+    eq(dirs[t .. [[\_lr-export-tmp]]], nil)
+  end
 end)

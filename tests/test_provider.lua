@@ -12,8 +12,8 @@ local fake = {
 local previousImport, previousRunner = import, package.loaded.Runner
 import = function(name) return assert(fake[name], name) end
 local Report = require "Report"
-package.loaded.Runner = { run = function(photos, targetDir, progress, baseDir, renew, bitDepth)
-  runs[#runs + 1] = { photos = photos, targetDir = targetDir, baseDir = baseDir, renew = renew, bitDepth = bitDepth }
+package.loaded.Runner = { run = function(photos, targetDir, progress, baseDir, renew, bitDepth, parallel)
+  runs[#runs + 1] = { photos = photos, targetDir = targetDir, baseDir = baseDir, renew = renew, bitDepth = bitDepth, parallel = parallel }
   return Report.new()
 end }
 package.loaded.Common = nil
@@ -44,10 +44,10 @@ local function context(settings)
 end
 
 test("rendert nichts selbst und übergibt Fotos und Optionen an den Runner", function()
-  local c, skipped = context{ sichernTargetDir = "E:\\Save", sichernBaseDir = "E:\\Fotos", sichernRenewChanged = true, sichernBitDepth = 8 }
+  local c, skipped = context{ sichernTargetDir = "E:\\Save", sichernBaseDir = "E:\\Fotos", sichernRenewChanged = true, sichernBitDepth = 8, sichernParallel = 6 }
   provider.processRenderedPhotos(nil, c)
   eq(skipped(), 2); eq(#runs, 1); eq(#runs[1].photos, 2)
-  eq(runs[1].targetDir, "E:\\Save"); eq(runs[1].baseDir, "E:\\Fotos"); eq(runs[1].renew, true); eq(runs[1].bitDepth, 8)
+  eq(runs[1].targetDir, "E:\\Save"); eq(runs[1].baseDir, "E:\\Fotos"); eq(runs[1].renew, true); eq(runs[1].bitDepth, 8); eq(runs[1].parallel, 6)
   eq(messages[#messages]:find("PNG: 0", 1, true) ~= nil, true)
 end)
 test("ohne gültigen Zielordner läuft nichts", function()
@@ -70,6 +70,12 @@ end)
 test("PNG-Farbtiefe ist standardmäßig 16 Bit", function()
   for _, field in ipairs(provider.exportPresetFields) do
     if field.key == "sichernBitDepth" then eq(field.default, 16); return end
+  end
+  error("Feld fehlt")
+end)
+test("gleichzeitige Exporte stehen standardmäßig auf 5", function()
+  for _, field in ipairs(provider.exportPresetFields) do
+    if field.key == "sichernParallel" then eq(field.default, 5); return end
   end
   error("Feld fehlt")
 end)

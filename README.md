@@ -25,7 +25,8 @@ Wenn mindestens ein Regler in **Tonwert** (Belichtung, Kontrast, Lichter, Tiefen
 
 ## Funktionen
 
-- Abbrechbar; ein neuer Start mit demselben Zielordner macht weiter.
+- Abbrechbar; ein neuer Start mit demselben Zielordner macht weiter. Beim Abbrechen werden die laufenden Fotos noch fertig exportiert.
+- Exportiert mehrere Fotos gleichzeitig, wählbar von 3 bis 10 (Standard 5). Mehr braucht mehr Arbeitsspeicher und Rechenleistung; ob es schneller ist, hängt von Rechner und Lightroom ab.
 - Bereits exportierte Fotos werden übersprungen.
 - Seit dem Export geänderte Fotos werden auf Wunsch neu exportiert (Standard: ja). **Dabei wird die alte Exportdatei ersetzt.**
 - Die Ordnerstruktur wird nachgebildet; ein wählbarer Basisordner entfällt im Ziel.
@@ -45,7 +46,7 @@ Lightroom Classic ab 8.4. Ausprobiert mit 16.0.1 unter Windows; macOS ist ungete
 - **Menü:** Fotos auswählen, dann Bibliothek → Zusatzmoduloptionen → „Markierte Fotos exportieren“.
 - **Exportfenster:** Datei → Exportieren, bei „Exportieren nach“ den Eintrag „Bearbeitete Fotos sichern“ wählen. Dort kannst du auch eine Exportvorgabe anlegen, die dann im Rechtsklick-Menü erscheint.
 
-Im Zielordner legt das Plugin `_lr-export-protokoll.tsv` an. Es merkt sich darin, was schon exportiert ist. Die Datei enthält die Pfade deiner Originale.
+Im Zielordner legt das Plugin `_lr-export-protokoll.tsv` an. Es merkt sich darin, was schon exportiert ist. Die Datei enthält die Pfade deiner Originale. In `_lr-export-zeiten.tsv` steht außerdem, wie viele Sekunden das Rendern je Foto gedauert hat (ebenfalls mit Pfad); du kannst die Datei jederzeit löschen.
 
 PNGs in 16 Bit sind groß (bei 24 Megapixeln grob 100 MB und mehr). Mit „PNG-Farbtiefe: 8 Bit“ werden sie deutlich kleiner, haben aber weniger Reserven für spätere Nachbearbeitung. Die Wahl gilt für neu erzeugte Dateien; schon Exportiertes bleibt, wie es ist. Unter 500 MB freiem Speicher stoppt der Lauf.
 
