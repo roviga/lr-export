@@ -1,6 +1,6 @@
 -- Export-Schleife: je Foto in einen Zwischenordner rendern, verschieben, protokollieren.
 -- Mehrere Fotos laufen gleichzeitig. Die Aufgaben wechseln sich nur beim Warten ab.
-local LrDate = import "LrDate"
+local LrApplication = import "LrApplication"
 local LrExportSession = import "LrExportSession"
 local LrFileUtils = import "LrFileUtils"
 local LrPathUtils = import "LrPathUtils"
@@ -10,13 +10,11 @@ local Rules = require "Rules"
 local Naming = require "Naming"
 local ExportLog = require "ExportLog"
 local Report = require "Report"
-local Timing = require "Timing"
 
 local Runner = {}
 
 local LOG_NAME = "_lr-export-protokoll.tsv"
 local TMP_NAME = "_lr-export-tmp"
-local TIMING_NAME = "_lr-export-zeiten.tsv"
 -- Ein 16-Bit-PNG kann weit über 100 MB groß werden.
 local MIN_FREE_BYTES = 500 * 1024 * 1024
 -- So viele Fotos rendern gleichzeitig: wählbar, außerhalb der Grenzen wird gekappt.
@@ -69,6 +67,20 @@ local function render(photo, kind, tmp, bitDepth)
     ok, pathOrMessage = rendition:waitForRender()
   end
   return ok, pathOrMessage
+end
+
+-- Aktualisiert veraltete KI-Einstellungen, sonst hält Lightroom den Export mit einer Abfrage an.
+-- Ältere Versionen kennen den Aufruf nicht. Scheitert er, läuft der Export wie ohne ihn.
+local function updateAI(run, photo)
+  if not photo.updateAISettings then return end
+  while run.updatingAI do LrTasks.sleep(0.05) end
+  run.updatingAI = true
+  LrTasks.pcall(function()
+    LrApplication.activeCatalog():withWriteAccessDo("KI-Einstellungen aktualisieren", function()
+      photo:updateAISettings()
+    end, { timeout = 30 })
+  end)
+  run.updatingAI = false
 end
 
 -- Der Verzeichnis-Iterator funktioniert nur in einer for-Schleife, die ganz durchläuft.
@@ -208,13 +220,12 @@ local function processPhoto(run, photo, job)
   LrFileUtils.createAllDirectories(tmp)
   if not exists(tmp) then return problem(run, name, "Zwischenordner lässt sich nicht anlegen") end
 
-  local start = LrDate.currentTime()
+  if kind ~= "original" then
+    updateAI(run, photo)
+    -- Die Aktualisierung zählt als Änderung; ohne neuen Stand käme das Foto beim nächsten Lauf wieder.
+    stamp = tostring(photo:getRawMetadata("lastEditTime"))
+  end
   local ok, mainPath = render(photo, kind, tmp, run.bitDepth)
-  -- Die Messung ist Beiwerk: Ein Fehler dabei darf den Export nicht stören.
-  LrTasks.pcall(Timing.append, LrPathUtils.child(run.targetDir, TIMING_NAME), {
-    seconds = LrDate.currentTime() - start, kind = kind, ok = ok, source = path,
-    bitDepth = kind == "png" and (run.bitDepth == 8 and 8 or 16) or nil,
-  })
   if not ok then
     LrFileUtils.delete(tmp)
     return problem(run, name, tostring(mainPath))

@@ -46,7 +46,9 @@ Lightroom Classic ab 8.4. Ausprobiert mit 16.0.1 unter Windows; macOS ist ungete
 - **Menü:** Fotos auswählen, dann Bibliothek → Zusatzmoduloptionen → „Markierte Fotos exportieren“.
 - **Exportfenster:** Datei → Exportieren, bei „Exportieren nach“ den Eintrag „Bearbeitete Fotos sichern“ wählen. Dort kannst du auch eine Exportvorgabe anlegen, die dann im Rechtsklick-Menü erscheint.
 
-Im Zielordner legt das Plugin `_lr-export-protokoll.tsv` an. Es merkt sich darin, was schon exportiert ist. Die Datei enthält die Pfade deiner Originale. In `_lr-export-zeiten.tsv` steht außerdem, wie viele Sekunden das Rendern je Foto gedauert hat (ebenfalls mit Pfad); du kannst die Datei jederzeit löschen.
+Hat ein Foto veraltete KI-Einstellungen, aktualisiert das Plugin sie vor dem Export selbst, statt auf die Abfrage von Lightroom zu warten. Dadurch ändert sich das Foto im Katalog und kann sichtbar anders aussehen.
+
+Im Zielordner legt das Plugin `_lr-export-protokoll.tsv` an. Es merkt sich darin, was schon exportiert ist. Die Datei enthält die Pfade deiner Originale.
 
 PNGs in 16 Bit sind groß (bei 24 Megapixeln grob 100 MB und mehr). Mit „PNG-Farbtiefe: 8 Bit“ werden sie deutlich kleiner, haben aber weniger Reserven für spätere Nachbearbeitung. Die Wahl gilt für neu erzeugte Dateien; schon Exportiertes bleibt, wie es ist. Unter 500 MB freiem Speicher stoppt der Lauf.
 
